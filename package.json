@@ -1,0 +1,61 @@
+{
+  "name": "average-hourly-weather",
+  "version": "1.0.0",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "build:ui": "vite build",
+    "dist:win": "npm run build:ui && electron-builder --win portable nsis",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.4",
+    "@types/react-dom": "^19.2.3",
+    "concurrently": "^8.2.2",
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3",
+    "typescript": "^5.9.3",
+    "vite": "^5.3.0",
+    "wait-on": "^7.2.0"
+  },
+  "build": {
+    "appId": "com.acciona.avg-hourly-weather",
+    "asar": true,
+    "files": [
+      "dist/**",
+      "electron/**",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "bin/djf_avg_hourly.exe",
+        "to": "bin/djf_avg_hourly.exe"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "AverageHourlyWeather-${version}-${target}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true
+    },
+    "publish": null
+  }
+}

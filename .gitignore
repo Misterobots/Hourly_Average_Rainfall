@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.spec
+.mypy_cache/
+.pytest_cache/
+.tox/
+.coverage
+.cache/
+
+# Environments
+.venv/
+venv/
+env/
+ENV/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Node / Web
+node_modules/
+dist/
+build/
+out/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Tools & Artifacts
+*.sqlite3
+*.db
+*.parquet
+*.feather
+*.zip
+*.7z
+*.tar
+*.gz
+*.xz
+*.bak
+*.tmp
+
+# Project-specific
+debug/
+logs/
+bin/djf_avg_hourly.exe
+*.xlsx
+*.csv
