@@ -24,7 +24,15 @@ from timezonefinder import TimezoneFinder
 from difflib import SequenceMatcher
 from pandas import DatetimeTZDtype
 from openpyxl.utils.dataframe import dataframe_to_rows
+import warnings
 
+# ---- Option C: silence the specific openpyxl 31-character title warning ----
+warnings.filterwarnings(
+    "ignore",
+    category=UserWarning,
+    module=r"openpyxl\.workbook\.child",
+    message=r"Title is more than 31 characters\. Some applications may not be able to read the file"
+)
 
 # --------------------- Tunables ----------------------
 REQUESTS_TIMEOUT = 60
@@ -42,6 +50,21 @@ SUGGEST = []
 
 # simple HEAD/GET cache for existence checks
 _URL_EXISTS_CACHE: dict[str, bool] = {}
+
+import sys
+
+def emit_progress(pct: int | float, msg: str | None = None) -> None:
+    """
+    Emit a progress marker for the Electron UI.
+    The Electron wrapper looks for 'PROGRESS:<0..100>' in stdout/stderr.
+    """
+    pct_int = max(0, min(100, int(pct)))
+    line = f"PROGRESS:{pct_int}"
+    if msg:
+        line += f" {msg}"
+    print(line, flush=True, file=sys.stdout)
+
+
 
 def log_error(stage, site=None, lat=None, lon=None, station_id=None, station_name=None,
               year=None, url=None, http_status=None, message=None):
@@ -516,13 +539,9 @@ def compute_site_outputs_composite(site_name, site_lat, site_lon, candidates, ne
         )
         return None, None, None
 
-    # --- NEW: build a Clean-and-Filter style table and compute ECWT from MEASURED data only ---
-    # df_win is the DJF subset of the hourly-local dataframe with RawObs and IsFilled.
-    # Per EOP-012 ECWT definition and NERC 'Calculating ECWT' workbook, ECWT is based on
-    # the hourly temperatures actually measured in December, January, and February. :contentReference[oaicite:12]{index=12}
+    # Clean-and-Filter style data for ECWT: measured hours only
     df_clean = df_win.loc[df_win["RawObs"] > 0, ["DATE_LOCAL", "TMP_C"]].copy()
     if df_clean.empty:
-        # Fall back to whatever we have in df_win, but still document via error log.
         log_error(
             "NoMeasuredDataForECWT",
             site_name, site_lat, site_lon,
@@ -534,16 +553,11 @@ def compute_site_outputs_composite(site_name, site_lat, site_lon, candidates, ne
         df_clean = df_win[["DATE_LOCAL", "TMP_C"]].copy()
 
     df_clean["TMP_F"] = df_clean["TMP_C"].apply(c_to_f)
-
-    # ECWT calculation strictly from measured temperatures (no interpolated values).
     tmp_f = df_clean["TMP_F"].dropna()
     ecwt_f = float(np.nanpercentile(tmp_f.values, 0.2, method="linear")) if not tmp_f.empty else np.nan
 
-    # Yearly coldest temps (for extra context / adequacy evidence).
     yearly_coldest = compute_yearly_coldest_c(all_df, st_tz, start_year, end_year)
 
-
-    # chosen row: nearest station that actually contributed data (primary_station)
     chosen_row = None
     if primary_station:
         chosen_row = {
@@ -558,13 +572,12 @@ def compute_site_outputs_composite(site_name, site_lat, site_lon, candidates, ne
             "Country": primary_station.get("Country","")
         }
 
-        result = {
+    result = {
         "tz": tz_name,
         "pivots": pivots,
         "tidy": tidy,
         "ecwt_f": ecwt_f,
         "yearly_coldest": yearly_coldest,
-        # NEW: Clean-and-Filter style data for this site (DJF, measured hours only)
         "ecwt_clean": df_clean,
     }
     return result, chosen_row, year_to_station
@@ -811,28 +824,11 @@ def to_excel_safe(df):
 
 def make_sheet_name(site_name: str, suffix: str = "", max_len: int = 31) -> str:
     """
-    Build an Excel-safe sheet name derived from a site name plus a suffix.
-
-    - Uses slugify() to strip invalid chars.
-    - Ensures total length <= 31 characters.
-    - If suffix alone would exceed 31 chars, it is trimmed.
+    Basic sheet-name helper (no uniqueness).
+    Kept for any generic uses that just need truncation.
     """
-    base = slugify(site_name)  # existing helper, already strips invalid chars
-
-    # Ensure suffix fits
-    if len(suffix) > max_len:
-        suffix = suffix[:max_len]
-
-    # How many chars are left for base?
-    max_base_len = max_len - len(suffix)
-    if max_base_len <= 0:
-        base = ""
-    else:
-        base = base[:max_base_len]
-
-    name = f"{base}{suffix}" if base or suffix else "Sheet"
-
-    # Final guard – never longer than max_len
+    base = slugify(site_name)
+    name = f"{base}{suffix}"
     return name[:max_len]
 
 
@@ -930,7 +926,7 @@ def write_workbook(excel_path, excel_mode, units, chosen_rows, site_results,
             rec["StationName"] = ch.get("StationName","")
             rec["StationLat"] = ch.get("StationLat","")
             rec["StationLon"] = ch.get("StationLon","")
-            rec["StationDistance_km"] = ch.get("StationDistance_km","")
+            rec["StationDistance_km"] = ch.get("Distance_km","")
             rec["StationBegin"] = ch.get("StationBegin","")
             rec["StationEnd"]   = ch.get("StationEnd","")
         rec["Site"] = site
@@ -941,7 +937,7 @@ def write_workbook(excel_path, excel_mode, units, chosen_rows, site_results,
     form_df = pd.DataFrame(form_rows, columns=FORM_COLUMNS)
 
     with pd.ExcelWriter(excel_path, engine="openpyxl") as xw:
-        # Core sheets (unchanged)
+        # Core sheets
         to_excel_safe(info_df).to_excel(xw, sheet_name="Info", index=False)
         to_excel_safe(stations_df).to_excel(xw, sheet_name="Stations", index=False)
         to_excel_safe(errors_df).to_excel(xw, sheet_name="Errors", index=False)
@@ -954,27 +950,36 @@ def write_workbook(excel_path, excel_mode, units, chosen_rows, site_results,
         to_excel_safe(suggestions_df).to_excel(xw, sheet_name="Suggestions", index=False)
         to_excel_safe(all_yearly).to_excel(xw, sheet_name="Yearly_Lows", index=False)
 
-        # --- NEW: per-site Clean-and-Filter and ECWT worksheets, per NERC Excel examples ---
-        # We need the underlying openpyxl workbook to add additional sheets with formulas.
+        # --- per-site Clean-and-Filter and ECWT worksheets ---
         book = xw.book
         used_sheet_names = set(book.sheetnames)
 
-        def make_sheet_name(site_name: str, suffix: str) -> str:
+        MAX_SHEET_LEN = 31
+
+        def make_unique_sheet_name(site_name: str, suffix: str) -> str:
             """
-            Build a safe Excel sheet name using slugify(site) plus a suffix,
-            ensuring we stay within the 31-character limit and avoid duplicates.
+            Build a unique, Excel-safe sheet name:
+            - Uses slugified site name.
+            - Always <= 31 chars even after adding suffix and numeric counter.
+            - Avoids collisions by appending _1, _2, etc.
             """
-            # leave room for suffix
-            base = slugify(site_name, maxlen=31 - len(suffix))
-            if not base:
-                base = "Site"
-            name = f"{base}{suffix}"
-            i = 1
-            while name in used_sheet_names:
-                name = f"{base}_{i}{suffix}"
+            base_full = slugify(site_name)
+            i = 0
+            while True:
+                extra = "" if i == 0 else f"_{i}"
+                # space for base + extra + suffix within 31 chars
+                room = MAX_SHEET_LEN - len(suffix) - len(extra)
+                if room <= 0:
+                    base = ""
+                else:
+                    base = base_full[:room]
+                name = f"{base}{extra}{suffix}" if (base or extra or suffix) else "Sheet"
+                if len(name) > MAX_SHEET_LEN:
+                    name = name[:MAX_SHEET_LEN]
+                if name not in used_sheet_names:
+                    used_sheet_names.add(name)
+                    return name
                 i += 1
-            used_sheet_names.add(name)
-            return name
 
         for sr in (site_results or []):
             if not sr:
@@ -989,7 +994,7 @@ def write_workbook(excel_path, excel_mode, units, chosen_rows, site_results,
 
             cf = clean_df.copy()
 
-            # Make sure DATE is timezone-naive local datetime for Excel.
+            # Make DATE a timezone-naive local datetime for Excel.
             if isinstance(cf["DATE_LOCAL"].dtype, DatetimeTZDtype):
                 cf["DATE"] = (
                     cf["DATE_LOCAL"]
@@ -1000,30 +1005,21 @@ def write_workbook(excel_path, excel_mode, units, chosen_rows, site_results,
                 cf["DATE"] = pd.to_datetime(cf["DATE_LOCAL"], errors="coerce")
 
             cf["HourlyDryBulbTemperature"] = cf["TMP_F"]
-
             cf_out = cf[["DATE", "HourlyDryBulbTemperature"]].copy()
 
-            # Sheet names like "<Site>_CleanAndFilter" and "<Site>_ECWT", truncated safely.
-            clean_name = make_sheet_name(site, "_CleanAndFilter")
-            ecwt_name = make_sheet_name(site, "_ECWT")
-
-            ws_clean = book.create_sheet(clean_name)
-            ws_ecwt  = book.create_sheet(ecwt_name)
-
+            clean_name = make_unique_sheet_name(site, "_CleanAndFilter")
+            ecwt_name  = make_unique_sheet_name(site, "_ECWT")
 
             # CLEAN AND FILTER sheet
             ws_clean = book.create_sheet(clean_name)
             for row in dataframe_to_rows(cf_out, index=False, header=True):
                 ws_clean.append(row)
 
-            # ECWT sheet: copy the same data and add the percentile formula per NERC example:
-            #   =PERCENTILE.INC(B:B,0.002)
-            # where column B is HourlyDryBulbTemperature. :contentReference[oaicite:14]{index=14}
+            # ECWT sheet – same data plus percentile formula
             ws_ecwt = book.create_sheet(ecwt_name)
             for row in dataframe_to_rows(cf_out, index=False, header=True):
                 ws_ecwt.append(row)
 
-            # Put the ECWT formula in D1 and label C1 so the value is explicit.
             ws_ecwt["C1"] = "ECWT_F"
             ws_ecwt["D1"] = "=PERCENTILE.INC(B:B,0.002)"
 
@@ -1071,7 +1067,7 @@ def main():
     if end_year < start_year:
         print("ERROR: --years-end must be >= --years-start"); sys.exit(2)
 
-        # --- Sites input: either CSV or manual single-site fields -----------------
+    # --- Sites input: either CSV or manual single-site fields -----------------
     if args.sites_csv:
         # Normal CSV mode
         try:
@@ -1087,13 +1083,12 @@ def main():
                   "(--site-name, --site-lat, --site-lon) must be specified.")
             sys.exit(2)
 
-        # Build a sites DataFrame matching load_and_normalize_sites output columns
         sites = pd.DataFrame([{
             "Site": args.site_name,
             "Lat": args.site_lat,
             "Lon": args.site_lon,
-            "GO_NCR": args.go_ncr or "",
-            "GO_NAME": args.go_name or "",
+            "GO_NCR": getattr(args, "go_ncr", "") or "",
+            "GO_NAME": getattr(args, "go_name", "") or "",
             "Plant_ID": args.site_plant_id or "",
         }])
 
@@ -1166,7 +1161,6 @@ def main():
             log_error("StationSearch", site, lat, lon, message="No stations with available GH files for needed years")
             continue
 
-        # Composite attempt across up to 5 candidates (or fewer if max-candidates < 5)
         try_limit = min(COMPOSITE_TRY_LIMIT, int(args.max_candidates), len(picked))
         outputs, chosen_primary, year_map = compute_site_outputs_composite(
             site, lat, lon, picked, needed_years, djf_start, djf_end, start_year, end_year,
@@ -1174,14 +1168,12 @@ def main():
             per_site_try_limit=try_limit
         )
         if outputs:
-            # chosen row for Stations sheet
             if chosen_primary:
                 row_info = {
                     "Site": site, "Lat": lat, "Lon": lon,
                     **chosen_primary
                 }
             else:
-                # if somehow no primary was set, just record the nearest picked as placeholder
                 p0 = picked[0]
                 row_info = {
                     "Site": site, "Lat": lat, "Lon": lon,

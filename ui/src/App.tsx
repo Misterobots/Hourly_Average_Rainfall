@@ -20,6 +20,11 @@ type ExcelMode = "form" | "tidy";
 type RunStatus = "idle" | "running" | "done" | "error";
 type Caps = { [k: string]: boolean };
 
+type DocEntry = {
+  name: string;
+  path: string;
+};
+
 declare global {
   interface Window {
     api?: {
@@ -37,6 +42,12 @@ declare global {
         filters?: { name: string; extensions: string[] }[]
       ) => Promise<string | null>;
       getSupportedFlags?: () => Promise<Caps>;
+
+      listDocs?: () => Promise<DocEntry[]>;
+      openDoc?: (
+        filePath: string
+      ) => Promise<{ ok: boolean; message?: string }>;
+      openDocsWindow?: () => Promise<boolean>;
     };
   }
 }
@@ -251,21 +262,78 @@ export default function App() {
   const [progress, setProgress] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
-  const [showDocs, setShowDocs] = useState(true);
+
+  // App boot/loading state for initial IPC + UI spin-up
+  const [booting, setBooting] = useState(true);
+
+  // Docs data (used in docs pop-out window)
+  const [docs, setDocs] = useState<DocEntry[]>([]);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [docsError, setDocsError] = useState<string | null>(null);
 
   const isProgressWindow =
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("progress") === "1";
 
+  const isDocsWindow =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("docs") === "1";
+
   useEffect(() => {
-    window.api
-      ?.getSupportedFlags?.()
-      .then(setCaps)
-      .catch(() => setCaps({}));
-    window.api?.getRunStatus?.().then((s) => {
-      if (s?.status) setStatus((s.status as RunStatus) || "idle");
-    });
+    // Initialize capabilities + last-known status, then mark app as ready
+    const init = async () => {
+      try {
+        const capsPromise = window.api?.getSupportedFlags?.();
+        const statusPromise = window.api?.getRunStatus?.();
+
+        const [capsResult, statusResult] = await Promise.all([
+          capsPromise,
+          statusPromise,
+        ]);
+
+        if (capsResult) setCaps(capsResult);
+        if (statusResult?.status) {
+          setStatus((statusResult.status as RunStatus) || "idle");
+        }
+      } catch {
+        setCaps({});
+      } finally {
+        setBooting(false);
+      }
+    };
+
+    init();
   }, []);
+
+    // Load docs automatically for the docs pop-out window
+  useEffect(() => {
+    if (!isDocsWindow) return;
+
+    const api = window.api;
+    if (!api) return;
+
+    const load = async () => {
+      setDocsLoading(true);
+      setDocsError(null);
+      try {
+        const listDocs = api.listDocs;
+        if (!listDocs) {
+          // No docs support wired up; just stop cleanly
+          setDocs([]);
+          return;
+        }
+
+        const result = await listDocs();
+        setDocs(result || []);
+      } catch (e: any) {
+        setDocsError(e?.message || "Unable to load docs.");
+      } finally {
+        setDocsLoading(false);
+      }
+    };
+
+    void load();
+  }, [isDocsWindow]);
 
   useRunWires({
     addLog: (l) => setLogs((prev) => [...prev, l]),
@@ -422,6 +490,8 @@ export default function App() {
 
   const canRun = issues.length === 0 && status !== "running";
 
+  // ---------- Window variants ----------
+
   if (isProgressWindow) {
     return (
       <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 p-4">
@@ -459,8 +529,88 @@ export default function App() {
     );
   }
 
+  if (isDocsWindow) {
+    return (
+      <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 p-4">
+        <div className="mx-auto max-w-4xl space-y-4">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-3">
+              <div className="grid h-10 w-10 place-content-center rounded-2xl bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900">
+                <BookOpen className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="text-xl font-semibold">Documentation</h1>
+                <p className="text-sm text-neutral-500 dark:text-neutral-400">
+                  Local ECWT / EOP-012 supporting documents
+                </p>
+              </div>
+            </div>
+            <button
+              className="px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900"
+              onClick={() => window.close()}
+            >
+              <X className="inline h-4 w-4 mr-1" />
+              Close
+            </button>
+          </div>
+
+          <Card
+            title="Docs"
+            subtitle="Open local documentation files"
+            icon={<BookOpen className="h-5 w-5" />}
+          >
+            <div className="space-y-3 text-sm">
+              {docsLoading && (
+                <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                  Loading documents…
+                </div>
+              )}
+              {docsError && (
+                <div className="text-xs text-red-600 dark:text-red-400">
+                  {docsError}
+                </div>
+              )}
+              {!docsLoading && !docsError && docs.length === 0 && (
+                <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                  No documents found in the local <code>docs</code> folder.
+                </div>
+              )}
+              {docs.length > 0 && (
+                <ul className="space-y-1 text-xs">
+                  {docs.map((doc) => (
+                    <li
+                      key={doc.path}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="truncate">{doc.name}</span>
+                      <button
+                        className="px-2 py-1 rounded border border-neutral-200 dark:border-neutral-700 text-xs bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                        onClick={async () => {
+                          if (!window.api?.openDoc) return;
+                          const res = await window.api.openDoc(doc.path);
+                          if (!res?.ok && res?.message) {
+                            console.error("openDoc error:", res.message);
+                          }
+                        }}
+                      >
+                        Open
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------- Main window ----------
+
   return (
-    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100">
+    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 relative">
+      {/* Top app bar */}
       <header className="sticky top-0 z-30 border-b border-neutral-200 dark:border-neutral-800 bg-white/80 dark:bg-neutral-900/80 backdrop-blur">
         <div className="mx-auto max-w-7xl px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -468,8 +618,12 @@ export default function App() {
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
             >
-              <div className="grid h-10 w-10 place-content-center rounded-2xl bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900">
-                <Wand2 className="h-5 w-5" />
+              <div className="h-10 w-10 rounded-2xl overflow-hidden bg-white dark:bg-neutral-900 flex items-center justify-center border border-neutral-200 dark:border-neutral-800">
+                <img
+                  src="/ecwt-logo.png"
+                  alt="ECWT"
+                  className="max-h-8 max-w-8 object-contain"
+                />
               </div>
             </motion.div>
             <div>
@@ -477,14 +631,15 @@ export default function App() {
                 Average Hourly Weather Tool
               </h1>
               <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                Technician & Compliance UI
+                Technician &amp; Compliance UI
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               className="px-3 py-1.5 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900"
-              onClick={() => setShowDocs((s) => !s)}
+              onClick={() => window.api?.openDocsWindow?.()}
+              title="Open documentation window"
             >
               <BookOpen className="inline h-4 w-4 mr-1" />
               Docs
@@ -529,6 +684,7 @@ export default function App() {
         </div>
       </header>
 
+      {/* Main layout */}
       <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-3">
         <section className="lg:col-span-2 space-y-6">
           <Card title="Setup" subtitle="Fill in the basics.">
@@ -586,7 +742,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className="h-10 px-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800 disabled:opacity-50"
+                    className="h-10 px-3 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hoverbg-neutral-800 disabled:opacity-50"
                     disabled={!sitesCsvPath}
                     onClick={() => setSitesCsvPath(null)}
                   >
@@ -784,8 +940,7 @@ export default function App() {
 
               <div className="flex items-center justify-between">
                 <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                  Outputs:{" "}
-                  {excelMode === "form" ? excelOut : "tidy.csv"}
+                  Outputs: {excelMode === "form" ? excelOut : "tidy.csv"}
                 </div>
                 <div className="flex gap-2">
                   <button
@@ -838,9 +993,7 @@ export default function App() {
               <div className="border border-neutral-200 dark:border-neutral-800 rounded-xl p-3">
                 <div className="font-medium">EIA-860</div>
                 <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                  {autoEIA860
-                    ? `Auto (Year ${eiaYear || "—"})`
-                    : "Manual"}
+                  {autoEIA860 ? `Auto (Year ${eiaYear || "—"})` : "Manual"}
                 </div>
               </div>
               <div className="border border-neutral-200 dark:border-neutral-800 rounded-xl p-3">
@@ -854,7 +1007,11 @@ export default function App() {
         </section>
 
         <aside className="space-y-6">
-          <Card title="Quick Start" subtitle="" icon={<BookOpen className="h-5 w-5" />}>
+          <Card
+            title="Quick Start"
+            subtitle=""
+            icon={<BookOpen className="h-5 w-5" />}
+          >
             <ol className="list-decimal list-inside mt-2 space-y-1 text-sm">
               <li>Enter GO NCR/Name (optional)</li>
               <li>Pick Start/End Years (4 digits)</li>
@@ -883,8 +1040,61 @@ export default function App() {
               {`${previewCommand()}`}
             </pre>
           </Card>
+
+          {/* Overview always visible */}
+          <Card
+            title="Overview"
+            subtitle="ECWT / EOP-012 workflow"
+            icon={<BookOpen className="h-5 w-5" />}
+          >
+            <div className="space-y-2 text-sm">
+              <p className="text-neutral-600 dark:text-neutral-300">
+                This tool automates the ECWT climate data portion of the EOP-012
+                cold-weather assessment:
+              </p>
+              <ul className="list-disc list-inside text-xs space-y-1 text-neutral-600 dark:text-neutral-300">
+                <li>
+                  Uses NOAA ISD hourly data to compute DJF hourly temperature
+                  distributions.
+                </li>
+                <li>
+                  Selects the nearest suitable station per site (with gap
+                  filling / interpolation as configured).
+                </li>
+                <li>
+                  Computes the Extreme Cold Weather Temperature (ECWT) for each
+                  site.
+                </li>
+                <li>
+                  Recreates the NERC ECWT worksheet structure and populates it
+                  with calculated values for submission.
+                </li>
+                <li>
+                  Supports both CSV-driven multi-site runs and single-site
+                  manual entry.
+                </li>
+              </ul>
+              <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+                For detailed procedure and RSAW narrative, refer to the
+                supporting documents in the Docs window and the Instructions
+                sheet in the generated workbook.
+              </p>
+            </div>
+          </Card>
         </aside>
       </main>
+
+      {/* Initial loading overlay */}
+      {booting && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-neutral-50/80 dark:bg-neutral-950/80">
+          <div className="flex flex-col items-center gap-3 p-4 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-lg">
+            <div className="h-10 w-10 border-4 border-neutral-300 border-t-neutral-900 dark:border-neutral-700 dark:border-t-neutral-100 rounded-full animate-spin" />
+            <div className="text-sm text-neutral-600 dark:text-neutral-300">
+              Initializing ECWT tool…
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

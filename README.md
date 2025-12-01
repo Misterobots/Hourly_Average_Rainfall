@@ -1,6 +1,6 @@
 # Hourly Average Rainfall
 
-This project calculates the average hourly temperatures for the winter months (December, January, February) over a specified range of years. It fetches data from the NOAA ISD (Integrated Surface Database), finds the nearest weather station to a list of sites provided in a `sites.csv` file, and then generates an Excel workbook with the results.
+This project calculates the lowest 0.2 percentile average hourly temperatures for the winter months (December, January, February) over a specified range of years. It fetches data from the NOAA ISD (Integrated Surface Database), finds the nearest weather station to the lattitude and Longitude of the site NCR, EIP Plant ID, GO Name, or use a list of sites provided in a `CSV` file, and then generates an Excel workbook with the data results, Usage Instructions, ECWT Worksheet, and Compliance Rationale.
 
 ## Installation
 

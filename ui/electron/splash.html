@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ECWT Tool</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
+        background: #111827;
+        color: #f9fafb;
+        height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .card {
+        padding: 20px 24px;
+        border-radius: 16px;
+        border: 1px solid #374151;
+        background: radial-gradient(circle at top left, #1f2937, #020617);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+        min-width: 260px;
+        text-align: center;
+      }
+    .logo {
+        width: 48px;
+        height: 48px;
+        margin: 0 auto 10px auto;
+        border-radius: 999px;
+        overflow: hidden;
+        display: grid;
+        place-items: center;
+        background: #111827; /* optional backdrop */
+        }
+    .logo img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+        }
+
+      .title {
+        font-size: 16px;
+        font-weight: 600;
+        margin-bottom: 4px;
+      }
+      .subtitle {
+        font-size: 12px;
+        color: #9ca3af;
+        margin-bottom: 16px;
+      }
+      .spinner {
+        width: 28px;
+        height: 28px;
+        border-radius: 999px;
+        border: 3px solid rgba(249, 250, 251, 0.25);
+        border-top-color: #f9fafb;
+        margin: 0 auto 8px auto;
+        animation: spin 0.8s linear infinite;
+      }
+      .status {
+        font-size: 11px;
+        color: #e5e7eb;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+        <div class="logo">
+            <img src="../public/Logo-Acciona-RGB.png" alt="ECWT" />
+        </div>
+        <div class="title">ECWT Climate Tool</div>
+        <div class="subtitle">Loading application…</div>
+        <div class="spinner"></div>
+        <div class="status">Preparing UI and runtime</div>
+    </div>
+  </body>
+</html>

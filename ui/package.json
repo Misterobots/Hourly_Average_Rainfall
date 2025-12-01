@@ -1,13 +1,19 @@
 {
   "name": "ui",
-  "version": "1.0.0",
+  "version": "1.0.11",
   "private": true,
   "type": "commonjs",
   "main": "electron/main.js",
+  "author": {
+    "name": "Justin Shively",
+    "comment": "on Behalf of Acciona Energia"
+  },
+  "authorDisplay": "**Justin Shively** _on Behalf of Acciona Energia_",
   "scripts": {
     "dev": "concurrently -k -n vite,electron \"vite\" \"wait-on http://localhost:5173 && electron --enable-logging --trace-warnings .\"",
     "build:ui": "vite build",
-    "dist:win": "npm run build:ui && electron-builder --win portable nsis"
+    "dist:win": "npm run build:ui && electron-builder --win portable nsis",
+    "dist:win:auto": "npm version patch --no-git-tag-version && npm run dist:win"
   },
   "dependencies": {
     "framer-motion": "^11.0.0",
@@ -18,6 +24,7 @@
   "devDependencies": {
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.4.20",
     "concurrently": "^8.2.2",
     "electron": "^31.0.0",
@@ -29,34 +36,40 @@
     "wait-on": "^7.2.0"
   },
   "build": {
-    "appId": "com.acciona.avg-hourly-weather",
-    "asar": true,
+    "appId": "com.Acciona.ecwt",
+    "productName": "ECWT Tool",
+    "icon": "build/Energía-Rojo-Masa.ico",
     "files": [
-      "dist/**",
-      "electron/**",
-      "!**/*.map"
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
     ],
     "extraResources": [
       {
-        "from": "../bin/djf_avg_hourly.exe",
-        "to": "bin/djf_avg_hourly.exe"
+        "from": "../ui/docs",
+        "to": "docs"
+      },
+      {
+        "from": "bin",
+        "to": "bin"
       }
     ],
     "win": {
       "target": [
         {
-          "target": "nsis",
+          "target": "portable",
           "arch": [
             "x64"
           ]
         },
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build/Energía-Rojo-Masa.ico"
     },
     "nsis": {
       "oneClick": true,
